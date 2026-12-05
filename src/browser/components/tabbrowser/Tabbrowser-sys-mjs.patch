@@ -1,5 +1,5 @@
 diff --git a/browser/components/tabbrowser/Tabbrowser.sys.mjs b/browser/components/tabbrowser/Tabbrowser.sys.mjs
-index 430e1137a15f0aa8c5f39fd76127f825b2751c69..14b11e20e634c92c81998777067a70e5e0cbe66f 100644
+index 430e1137a15f0aa8c5f39fd76127f825b2751c69..c77b5dfd503073266479639bba51387a04d7d624 100644
 --- a/browser/components/tabbrowser/Tabbrowser.sys.mjs
 +++ b/browser/components/tabbrowser/Tabbrowser.sys.mjs
 @@ -535,6 +535,7 @@ export class Tabbrowser {
@@ -21,15 +21,15 @@ index 430e1137a15f0aa8c5f39fd76127f825b2751c69..14b11e20e634c92c81998777067a70e5
 +  get zenTabProgressListener() { return TabProgressListener; }
 +
 +  zenGetTabProgressFilter(tab) {
-+    return this.#tabFilters.get(tab);
++    return Tabbrowser.#tabFilters.get(tab);
 +  }
 +
 +  zenGetTabProgressListener(tab) {
-+    return this.#tabListeners.get(tab);
++    return Tabbrowser.#tabListeners.get(tab);
 +  }
 +
 +  zenSetTabProgressListener(tab, listener) {
-+    this.#tabListeners.set(tab, listener);
++    Tabbrowser.#tabListeners.set(tab, listener);
 +  }
 +
 +  get TabStateFlusher() {

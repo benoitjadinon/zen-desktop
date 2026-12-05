@@ -1009,14 +1009,12 @@ class nsZenWindowSync {
           );
         }
 
-        // Swap permanent keys
+        // Swap permanent keys (tab.permanentKey is a getter delegating to linkedBrowser.permanentKey)
         if (!onClose) {
           const ourPermanentKey = aOurTab.linkedBrowser.permanentKey;
           const otherPermanentKey = aOtherTab.linkedBrowser.permanentKey;
           aOurTab.linkedBrowser.permanentKey = otherPermanentKey;
           aOtherTab.linkedBrowser.permanentKey = ourPermanentKey;
-          aOurTab.permanentKey = otherPermanentKey;
-          aOtherTab.permanentKey = ourPermanentKey;
         }
 
         // Since we are moving progress listeners around, there's a chance that we

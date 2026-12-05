@@ -102,3 +102,84 @@ add_task(async function test_little_arc_pin_toggles_and_prevents_blur_close() {
   littleWin.close();
   await BrowserTestUtils.waitForEvent(littleWin, "unload");
 });
+
+add_task(async function test_promote_little_arc_persists_session_and_syncs_to_other_window() {
+  const { TabStateFlusher } = ChromeUtils.importESModule(
+    "moz-src:///browser/components/sessionstore/TabStateFlusher.sys.mjs"
+  );
+
+  const initialTabs = new Set(window.gBrowser.tabs);
+
+  // Open a second synced Zen window first
+  const win2 = await BrowserTestUtils.openNewBrowserWindow();
+  await win2.gZenWorkspaces.promiseInitialized;
+
+  // Focus the first window so promote targets it
+  await SimpleTest.promiseFocus(window);
+
+  const testUrl = "https://example.com/promoted-page";
+  const littleWin = ZenLittleArc.open(testUrl, {
+    openerWindow: window,
+    userContextId: 0,
+    fromExternal: true,
+  });
+
+  await BrowserTestUtils.waitForEvent(littleWin, "load");
+  await BrowserTestUtils.browserLoaded(littleWin.gBrowser.selectedBrowser, false, testUrl);
+
+  // Promote immediately without manually flushing first
+  const targetWin = await ZenLittleArc.promote(littleWin);
+  is(targetWin, window, "Promoted into the focused main window");
+
+  const adoptedTab = window.gBrowser.selectedTab;
+  await TestUtils.waitForCondition(
+    () => adoptedTab.id && win2.gZenWindowSync.getItemFromWindow(win2, adoptedTab.id),
+    "Promoted tab should get a sync id and mirror into win2"
+  );
+
+  // Flush session state and verify SessionStore has the promoted URL
+  await TabStateFlusher.flush(adoptedTab.linkedBrowser);
+  const state = JSON.parse(SessionStore.getTabState(adoptedTab));
+  ok(
+    state.entries.some(e => e.url === testUrl),
+    "SessionStore state for promoted tab should contain the promoted URL"
+  );
+  is(state.zenSyncId, adoptedTab.id, "SessionStore state carries zenSyncId");
+  is(state._zenIsActiveTab, true, "SessionStore state marks promoted tab active");
+
+  // Focus win2 and select the mirrored tab
+  const mirrorTab = win2.gZenWindowSync.getItemFromWindow(win2, adoptedTab.id);
+  await SimpleTest.promiseFocus(win2);
+  win2.gBrowser.selectedTab = mirrorTab;
+
+  await TestUtils.waitForCondition(
+    () => mirrorTab.linkedBrowser?.currentURI?.spec === testUrl,
+    "Selecting the promoted tab in the second synced window should swap in the live page"
+  );
+  is(
+    mirrorTab.linkedBrowser.currentURI?.spec,
+    testUrl,
+    "Mirrored tab in second window shows the promoted page, not about:blank"
+  );
+
+  // Verify subsequent navigation in the promoted tab is also recorded in SessionStore
+  const secondUrl = "https://example.com/after-promote";
+  const loaded = BrowserTestUtils.browserLoaded(mirrorTab.linkedBrowser, false, secondUrl);
+  BrowserTestUtils.startLoadingURIString(mirrorTab.linkedBrowser, secondUrl);
+  await loaded;
+  await TabStateFlusher.flush(mirrorTab.linkedBrowser);
+  const stateAfterNav = JSON.parse(SessionStore.getTabState(mirrorTab));
+  ok(
+    stateAfterNav.entries.some(e => e.url === secondUrl),
+    "SessionStore state records subsequent navigation in promoted tab"
+  );
+
+  // Clean up
+  await BrowserTestUtils.removeTab(mirrorTab);
+  await BrowserTestUtils.closeWindow(win2);
+  for (const tab of [...window.gBrowser.tabs]) {
+    if (!initialTabs.has(tab) && !tab.closing) {
+      await BrowserTestUtils.removeTab(tab);
+    }
+  }
+});

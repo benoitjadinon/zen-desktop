@@ -11,6 +11,8 @@ ChromeUtils.defineESModuleGetters(lazy, {
   BrowserWindowTracker: "resource:///modules/BrowserWindowTracker.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
   SessionStore: "moz-src:///browser/components/sessionstore/SessionStore.sys.mjs",
+  TabStateFlusher:
+    "moz-src:///browser/components/sessionstore/TabStateFlusher.sys.mjs",
 });
 
 XPCOMUtils.defineLazyPreferenceGetter(
@@ -188,6 +190,13 @@ export const ZenLittleArc = {
 
     if (!target) {
       target = await this.openFullWindow(littleWindow, isPrivate);
+    }
+    // Flush the source browser's session history into TabStateCache before
+    // adoptTab swaps docshells and closes the little window; otherwise
+    // SessionStore's async #onMoveToNewWindow flush runs against the already
+    // swapped/closing browser and leaves the promoted tab with empty entries.
+    if (!littleWindow.closed && tab?.linkedBrowser) {
+      await lazy.TabStateFlusher.flush(tab.linkedBrowser);
     }
     const adopted =
       !littleWindow.closed &&
