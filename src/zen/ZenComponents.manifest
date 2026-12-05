@@ -19,3 +19,5 @@ category app-startup nsBrowserGlue @mozilla.org/browser/browserglue;1 applicatio
 #include space-routing/SpaceRoutingComponents.manifest
 #include little-arc/LittleArcComponents.manifest
 #include media/MediaComponents.manifest
+#include kbs/KbsComponents.manifest
+#include spaces/SpacesComponents.manifest
