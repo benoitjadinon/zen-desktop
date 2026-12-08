@@ -94,6 +94,14 @@
     }
   }
 
+  & #zen-little-arc-spaces-button {
+    list-style-image: url("chrome://global/skin/icons/arrow-down.svg");
+
+    & > .toolbarbutton-menu-dropmarker {
+      display: none;
+    }
+  }
+
   & #zen-little-arc-maximize {
     list-style-image: url("chrome://global/skin/icons/open-in-new.svg");
   }

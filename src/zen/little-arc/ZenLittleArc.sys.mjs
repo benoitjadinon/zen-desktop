@@ -13,6 +13,8 @@ ChromeUtils.defineESModuleGetters(lazy, {
   SessionStore: "moz-src:///browser/components/sessionstore/SessionStore.sys.mjs",
   TabStateFlusher:
     "moz-src:///browser/components/sessionstore/TabStateFlusher.sys.mjs",
+  ZenSessionStore: "resource:///modules/zen/ZenSessionManager.sys.mjs",
+  ZenWindowSync: "resource:///modules/zen/ZenWindowSync.sys.mjs",
 });
 
 XPCOMUtils.defineLazyPreferenceGetter(
@@ -173,15 +175,38 @@ export const ZenLittleArc = {
   },
 
   /**
+   * @returns {{active: object|null, spaces: object[]}}
+   */
+  getSpaces() {
+    const workspaces = lazy.ZenWindowSync.firstSyncedWindow?.gZenWorkspaces;
+    if (workspaces?.workspaceEnabled) {
+      const spaces = workspaces.getWorkspaces();
+      const activeId = workspaces.activeWorkspace;
+      return {
+        active: spaces.find(space => space.uuid == activeId) ?? spaces[0] ?? null,
+        spaces,
+      };
+    }
+    const spaces = lazy.ZenSessionStore.getClonedSpaces();
+    const activeId = Services.prefs.getStringPref("zen.workspaces.active", "");
+    return {
+      active: spaces.find(space => space.uuid == activeId) ?? spaces[0] ?? null,
+      spaces,
+    };
+  },
+
+  /**
    * Promotes the page of a little window to a regular tab of a full browser
    * window, keeping its state by moving the tab rather than reloading it. If
    * no full window is open, one is started first so that the session is
    * restored around the tab.
    *
    * @param {Window} littleWindow
+   * @param {object} [options]
+   * @param {string|null} [options.spaceId] - Target workspace UUID, or active space if omitted
    * @returns {Promise<Window|null>} The window that now holds the tab
    */
-  async promote(littleWindow) {
+  async promote(littleWindow, { spaceId = null } = {}) {
     const tab = littleWindow.gBrowser.selectedTab;
     const isPrivate = lazy.PrivateBrowsingUtils.isWindowPrivate(littleWindow);
     let target = lazy.BrowserWindowTracker.getTopWindow({
@@ -190,6 +215,13 @@ export const ZenLittleArc = {
 
     if (!target) {
       target = await this.openFullWindow(littleWindow, isPrivate);
+    }
+    const workspaces = target.gZenWorkspaces;
+    if (spaceId && !workspaces?.getWorkspaceFromId(spaceId)) {
+      spaceId = null;
+    }
+    if (spaceId && workspaces && workspaces.activeWorkspace !== spaceId) {
+      await workspaces.changeWorkspaceWithID(spaceId);
     }
     // Flush the source browser's session history into TabStateCache before
     // adoptTab swaps docshells and closes the little window; otherwise
@@ -200,7 +232,11 @@ export const ZenLittleArc = {
     }
     const adopted =
       !littleWindow.closed &&
-      target.gBrowser.adoptTab(tab, { tabIndex: Infinity, selectTab: true });
+      target.gBrowser.adoptTab(tab, {
+        tabIndex: Infinity,
+        selectTab: true,
+        spaceId,
+      });
     if (!adopted) {
       return null;
     }

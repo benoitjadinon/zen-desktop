@@ -15,3 +15,6 @@ zen-little-arc-pin =
 
 zen-little-arc-unpin =
     .tooltiptext = Unpin window
+
+zen-little-arc-choose-space =
+    .tooltiptext = Open in Space

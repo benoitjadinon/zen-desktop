@@ -183,3 +183,60 @@ add_task(async function test_promote_little_arc_persists_session_and_syncs_to_ot
     }
   }
 });
+
+add_task(async function test_promote_little_arc_via_space_picker() {
+  const initialWorkspaceId = gZenWorkspaces.activeWorkspace;
+  const targetSpace = await gZenWorkspaces.createAndSaveWorkspace("Little Arc Target");
+  // Stay on the initial workspace before opening Little Arc
+  await gZenWorkspaces.changeWorkspaceWithID(initialWorkspaceId);
+
+  const testUrl = "https://example.com/space-picker-promote";
+  const littleWin = ZenLittleArc.open(testUrl, {
+    openerWindow: window,
+    userContextId: 0,
+    fromExternal: true,
+  });
+
+  await BrowserTestUtils.waitForEvent(littleWin, "load");
+  await BrowserTestUtils.browserLoaded(littleWin.gBrowser.selectedBrowser, false, testUrl);
+
+  const spacesButton = littleWin.document.getElementById("zen-little-arc-spaces-button");
+  const spacesPopup = littleWin.document.getElementById("zen-little-arc-spaces-popup");
+  ok(spacesButton, "Space picker button exists in Little Arc bar");
+  ok(spacesPopup, "Space picker popup exists in Little Arc bar");
+
+  // Populate and select targetSpace from the popup
+  const popupshown = BrowserTestUtils.waitForPopupEvent(spacesPopup, "shown");
+  spacesPopup.openPopup(spacesButton, "after_end", 0, 0, false, false);
+  await popupshown;
+
+  const targetItem = spacesPopup.querySelector(
+    `menuitem[zen-workspace-id="${targetSpace.uuid}"]`
+  );
+  ok(targetItem, "Target space appears in Little Arc space picker popup");
+
+  const closed = BrowserTestUtils.waitForEvent(littleWin, "unload");
+  spacesPopup.activateItem(targetItem);
+  await closed;
+
+  await TestUtils.waitForCondition(
+    () => gZenWorkspaces.activeWorkspace === targetSpace.uuid,
+    "Main window switches to the chosen target space"
+  );
+
+  const adoptedTab = gBrowser.selectedTab;
+  is(
+    adoptedTab.getAttribute("zen-workspace-id"),
+    targetSpace.uuid,
+    "Promoted tab is assigned to the chosen space"
+  );
+  ok(
+    gZenWorkspaces.workspaceElement(targetSpace.uuid)?.tabsContainer?.contains(adoptedTab),
+    "Promoted tab is placed inside the chosen space's tabsContainer"
+  );
+
+  // Clean up
+  await BrowserTestUtils.removeTab(adoptedTab);
+  await gZenWorkspaces.changeWorkspaceWithID(initialWorkspaceId);
+  await gZenWorkspaces.removeWorkspace(targetSpace.uuid);
+});

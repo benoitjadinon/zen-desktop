@@ -75,6 +75,13 @@ export class ZenLittleArcWindow extends ZenUIComponent {
         <toolbarbutton id="zen-little-arc-copy"
                        class="zen-little-arc-button"
                        data-l10n-id="zen-little-arc-copy"/>
+        <toolbarbutton id="zen-little-arc-spaces-button"
+                       class="zen-little-arc-button"
+                       type="menu"
+                       data-l10n-id="zen-little-arc-choose-space">
+          <menupopup id="zen-little-arc-spaces-popup"
+                     position="bottomright topright"/>
+        </toolbarbutton>
         <toolbarbutton id="zen-little-arc-maximize"
                        class="zen-little-arc-button"
                        data-l10n-id="zen-little-arc-maximize"/>
@@ -92,6 +99,16 @@ export class ZenLittleArcWindow extends ZenUIComponent {
     bar
       .querySelector("#zen-little-arc-copy")
       .addEventListener("command", () => this.copyLink());
+    const spacesPopup = bar.querySelector("#zen-little-arc-spaces-popup");
+    spacesPopup.addEventListener("popupshowing", () =>
+      this.#fillSpacesPopup(spacesPopup),
+    );
+    spacesPopup.addEventListener("command", event => {
+      const spaceId = event.target.getAttribute("zen-workspace-id");
+      if (spaceId) {
+        this.maximize(spaceId);
+      }
+    });
     this.#title = bar.querySelector("#zen-little-arc-title");
     this.#pinButton = bar.querySelector("#zen-little-arc-pin");
     this.document.getElementById("zen-main-app-wrapper").prepend(bar);
@@ -142,6 +159,29 @@ export class ZenLittleArcWindow extends ZenUIComponent {
     );
   }
 
+  #fillSpacesPopup(aPopup) {
+    const { active, spaces } = lazy.ZenLittleArc.getSpaces();
+    aPopup.replaceChildren();
+    for (const space of spaces) {
+      const item = this.document.createXULElement("menuitem");
+      item.setAttribute("zen-workspace-id", space.uuid);
+      const isSvg = space.icon?.endsWith(".svg");
+      item.setAttribute(
+        "label",
+        space.icon && !isSvg ? `${space.icon}  ${space.name}` : space.name,
+      );
+      if (isSvg) {
+        item.classList.add("menuitem-iconic");
+        item.setAttribute("image", space.icon);
+      }
+      if (space.uuid === active?.uuid) {
+        item.setAttribute("type", "radio");
+        item.setAttribute("checked", "true");
+      }
+      aPopup.appendChild(item);
+    }
+  }
+
   close() {
     this.#leaving = true;
     this.window.BrowserCommands.tryToCloseWindow();
@@ -149,12 +189,12 @@ export class ZenLittleArcWindow extends ZenUIComponent {
     this.#leaving = false;
   }
 
-  async maximize() {
+  async maximize(spaceId = null) {
     if (this.#leaving) {
       return;
     }
     this.#leaving = true;
-    const target = await lazy.ZenLittleArc.promote(this.window);
+    const target = await lazy.ZenLittleArc.promote(this.window, { spaceId });
     if (!target) {
       this.#leaving = false;
       return;
