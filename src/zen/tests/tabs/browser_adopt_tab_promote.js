@@ -240,3 +240,89 @@ add_task(async function test_promote_little_arc_via_space_picker() {
   await gZenWorkspaces.changeWorkspaceWithID(initialWorkspaceId);
   await gZenWorkspaces.removeWorkspace(targetSpace.uuid);
 });
+
+add_task(async function test_little_arc_uses_space_routing_container_and_preselects_space() {
+  const { gZenSpaceRoutingManager } = ChromeUtils.importESModule(
+    "resource:///modules/zen/spacerouting/ZenSpaceRoutingManager.sys.mjs"
+  );
+
+  const initialWorkspaceId = gZenWorkspaces.activeWorkspace;
+  const routedSpace = await gZenWorkspaces.createAndSaveWorkspace(
+    "Routed Space",
+    undefined,
+    false,
+    1
+  );
+  await gZenWorkspaces.changeWorkspaceWithID(initialWorkspaceId);
+
+  const route = gZenSpaceRoutingManager.createNewRoute();
+  route.reference = "example.com/routed-little-arc";
+  route.matchType = "contains";
+  route.openIn = routedSpace.uuid;
+  gZenSpaceRoutingManager.updateRoute(route);
+
+  try {
+    const testUrl = "https://example.com/routed-little-arc";
+    const littleWin = ZenLittleArc.open(testUrl, {
+      openerWindow: window,
+      userContextId: 0,
+      fromExternal: true,
+    });
+
+    await BrowserTestUtils.waitForEvent(littleWin, "load");
+    await BrowserTestUtils.browserLoaded(littleWin.gBrowser.selectedBrowser, false, testUrl);
+
+    is(
+      littleWin.gBrowser.selectedTab.userContextId,
+      1,
+      "Little Arc opens with the routed space's container (userContextId 1)"
+    );
+
+    // Space picker popup should preselect the routed space, not the initial active space
+    const spacesButton = littleWin.document.getElementById("zen-little-arc-spaces-button");
+    const spacesPopup = littleWin.document.getElementById("zen-little-arc-spaces-popup");
+    const popupshown = BrowserTestUtils.waitForPopupEvent(spacesPopup, "shown");
+    spacesPopup.openPopup(spacesButton, "after_end", 0, 0, false, false);
+    await popupshown;
+
+    const routedItem = spacesPopup.querySelector(
+      `menuitem[zen-workspace-id="${routedSpace.uuid}"]`
+    );
+    is(
+      routedItem?.getAttribute("checked"),
+      "true",
+      "Space picker preselects the routed space"
+    );
+    const popuphidden = BrowserTestUtils.waitForPopupEvent(spacesPopup, "hidden");
+    spacesPopup.hidePopup();
+    await popuphidden;
+
+    // Clicking the main maximize/promote button should also promote into the routed space
+    const closed = BrowserTestUtils.waitForEvent(littleWin, "unload");
+    littleWin.document.getElementById("zen-little-arc-maximize").click();
+    await closed;
+
+    await TestUtils.waitForCondition(
+      () => gZenWorkspaces.activeWorkspace === routedSpace.uuid,
+      "Maximize button switches to the routed space"
+    );
+
+    const adoptedTab = gBrowser.selectedTab;
+    is(
+      adoptedTab.getAttribute("zen-workspace-id"),
+      routedSpace.uuid,
+      "Promoted tab lands in the routed space"
+    );
+    is(
+      adoptedTab.userContextId,
+      1,
+      "Promoted tab preserves the routed space's container"
+    );
+
+    await BrowserTestUtils.removeTab(adoptedTab);
+  } finally {
+    gZenSpaceRoutingManager.removeRoute(route.id);
+    await gZenWorkspaces.changeWorkspaceWithID(initialWorkspaceId);
+    await gZenWorkspaces.removeWorkspace(routedSpace.uuid);
+  }
+});

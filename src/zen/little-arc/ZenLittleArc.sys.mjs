@@ -9,6 +9,8 @@ const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   AppConstants: "resource://gre/modules/AppConstants.sys.mjs",
   BrowserWindowTracker: "resource:///modules/BrowserWindowTracker.sys.mjs",
+  gZenSpaceRoutingManager:
+    "resource:///modules/zen/spacerouting/ZenSpaceRoutingManager.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
   SessionStore: "moz-src:///browser/components/sessionstore/SessionStore.sys.mjs",
   TabStateFlusher:
@@ -86,6 +88,57 @@ export const ZenLittleArc = {
   },
 
   /**
+   * Resolves the Space Routing destination for a URL, if any.
+   *
+   * @param {string} spec
+   * @param {object} options
+   * @param {Window|null} options.openerWindow
+   * @param {number} options.userContextId
+   * @param {boolean} options.fromExternal
+   * @returns {{spaceId: string|null, userContextId: number}}
+   */
+  _resolveSpaceRoute(spec, { openerWindow, userContextId, fromExternal }) {
+    const targetRoute = lazy.gZenSpaceRoutingManager?.routeUri(spec, {
+      fromExternal,
+    });
+    if (
+      !targetRoute ||
+      targetRoute === "most-recent-space" ||
+      targetRoute === "little-window"
+    ) {
+      return { spaceId: null, userContextId };
+    }
+
+    const workspaces =
+      openerWindow?.gZenWorkspaces ??
+      lazy.ZenWindowSync.firstSyncedWindow?.gZenWorkspaces;
+    const targetWorkspace =
+      workspaces?.getWorkspaceFromId(targetRoute) ??
+      this.getSpaces().spaces.find(s => s.uuid === targetRoute);
+    if (!targetWorkspace) {
+      return { spaceId: null, userContextId };
+    }
+
+    let resolvedUserContextId = userContextId;
+    if (
+      fromExternal ||
+      !openerWindow ||
+      lazy.gZenSpaceRoutingManager.shouldUseRouteContainer(
+        userContextId,
+        fromExternal,
+        openerWindow,
+      )
+    ) {
+      resolvedUserContextId = targetWorkspace.containerTabId || 0;
+    }
+
+    return {
+      spaceId: targetWorkspace.uuid,
+      userContextId: resolvedUserContextId,
+    };
+  },
+
+  /**
    * Opens a URL in a new little window.
    *
    * @param {string} spec - The URL to load
@@ -109,6 +162,16 @@ export const ZenLittleArc = {
   ) {
     const isPrivate =
       !!openerWindow && lazy.PrivateBrowsingUtils.isWindowPrivate(openerWindow);
+    let routedSpaceId = null;
+    if (!isPrivate) {
+      const route = this._resolveSpaceRoute(spec, {
+        openerWindow,
+        userContextId,
+        fromExternal,
+      });
+      routedSpaceId = route.spaceId;
+      userContextId = route.userContextId;
+    }
     let features = "chrome,dialog=no,popup,resizable,close";
     if (openerWindow) {
       const width = Math.min(lazy.width, openerWindow.screen.availWidth);
@@ -171,6 +234,9 @@ export const ZenLittleArc = {
       args,
     );
     win._zenStartupSyncFlag = "unsynced";
+    if (routedSpaceId) {
+      win._zenLittleArcTargetSpaceId = routedSpaceId;
+    }
     return win;
   },
 
@@ -207,6 +273,7 @@ export const ZenLittleArc = {
    * @returns {Promise<Window|null>} The window that now holds the tab
    */
   async promote(littleWindow, { spaceId = null } = {}) {
+    spaceId ??= littleWindow._zenLittleArcTargetSpaceId || null;
     const tab = littleWindow.gBrowser.selectedTab;
     const isPrivate = lazy.PrivateBrowsingUtils.isWindowPrivate(littleWindow);
     let target = lazy.BrowserWindowTracker.getTopWindow({
@@ -239,6 +306,12 @@ export const ZenLittleArc = {
       });
     if (!adopted) {
       return null;
+    }
+    const targetSpaceId = spaceId ?? workspaces?.activeWorkspace;
+    const spaceContainerId =
+      workspaces?.getWorkspaceFromId(targetSpaceId)?.containerTabId;
+    if (spaceContainerId && adopted.userContextId == spaceContainerId) {
+      adopted.setAttribute("zenDefaultUserContextId", "true");
     }
     // The promoted page is a standalone tab, not a child of whatever tab was
     // selected (or last) in the target window: keep it at the top, at root.
